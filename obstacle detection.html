@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Obstacle Detection System</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #080c10;
+      --panel: #0d1117;
+      --border: #1e2d3d;
+      --accent: #00e5ff;
+      --accent2: #ff3d71;
+      --accent3: #00e676;
+      --text: #c9d1d9;
+      --text-dim: #586069;
+      --warning: #ffb300;
+      --glow: 0 0 20px rgba(0, 229, 255, 0.3);
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Rajdhani', sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Animated scanline background */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0, 229, 255, 0.015) 2px,
+        rgba(0, 229, 255, 0.015) 4px
+      );
+      pointer-events: none;
+      z-index: 1000;
+    }
+
+    header {
+      text-align: center;
+      padding: 24px 20px 16px;
+      border-bottom: 1px solid var(--border);
+      position: relative;
+    }
+
+    header::after {
+      content: '';
+      position: absolute;
+      bottom: -1px; left: 50%;
+      transform: translateX(-50%);
+      width: 200px; height: 2px;
+      background: var(--accent);
+      box-shadow: var(--glow);
+    }
+
+    .title {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      color: var(--accent);
+      text-shadow: 0 0 30px rgba(0, 229, 255, 0.5);
+    }
+
+    .subtitle {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--text-dim);
+      letter-spacing: 6px;
+      margin-top: 4px;
+    }
+
+    .main-layout {
+      display: flex;
+      gap: 20px;
+      padding: 20px;
+      max-width: 1400px;
+      margin: 0 auto;
+      align-items: flex-start;
+    }
+
+    /* Video section */
+    .video-section {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .video-wrapper {
+      position: relative;
+      background: #000;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      aspect-ratio: 4/3;
+    }
+
+    /* Corner brackets */
+    .video-wrapper::before,
+    .video-wrapper::after {
+      content: '';
+      position: absolute;
+      width: 24px; height: 24px;
+      border-color: var(--accent);
+      border-style: solid;
+      z-index: 10;
+    }
+    .video-wrapper::before { top: 8px; left: 8px; border-width: 2px 0 0 2px; }
+    .video-wrapper::after  { bottom: 8px; right: 8px; border-width: 0 2px 2px 0; }
+
+    #video, #canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    #canvas { z-index: 5; }
+
+    /* Overlay when not running */
+    .video-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 12, 16, 0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      transition: opacity 0.3s;
+    }
+
+    .video-overlay.hidden { opacity: 0; pointer-events: none; }
+
+    .overlay-icon {
+      font-size: 3rem;
+      margin-bottom: 12px;
+      opacity: 0.5;
+    }
+
+    .overlay-text {
+      font-family: 'Share Tech Mono', monospace;
+      color: var(--text-dim);
+      font-size: 0.85rem;
+      letter-spacing: 2px;
+    }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      gap: 12px;
+      margin-top: 14px;
+      align-items: center;
+    }
+
+    .btn-toggle {
+      flex: 1;
+      padding: 12px 24px;
+      background: transparent;
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      font-family: 'Rajdhani', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      cursor: pointer;
+      border-radius: 3px;
+      transition: all 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-toggle::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.2s;
+      z-index: -1;
+    }
+
+    .btn-toggle:hover::before { transform: scaleX(1); }
+    .btn-toggle:hover { color: var(--bg); }
+
+    .btn-toggle.active {
+      border-color: var(--accent2);
+      color: var(--accent2);
+    }
+    .btn-toggle.active::before { background: var(--accent2); }
+    .btn-toggle.active:hover { color: var(--bg); }
+
+    .btn-mute {
+      padding: 12px 16px;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 1.1rem;
+      cursor: pointer;
+      border-radius: 3px;
+      transition: all 0.2s;
+    }
+    .btn-mute:hover { border-color: var(--warning); color: var(--warning); }
+    .btn-mute.muted { border-color: var(--accent2); color: var(--accent2); }
+
+    /* Right panel */
+    .side-panel {
+      width: 300px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .panel-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.65rem;
+      letter-spacing: 4px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-header .dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--accent3);
+      box-shadow: 0 0 6px var(--accent3);
+      animation: pulse 2s infinite;
+    }
+
+    .dot.inactive { background: var(--text-dim); box-shadow: none; animation: none; }
+    .dot.warning { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* Status card */
+    .status-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      background: var(--border);
+    }
+
+    .stat-cell {
+      background: var(--panel);
+      padding: 14px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 1.6rem;
+      color: var(--accent);
+      line-height: 1;
+    }
+
+    .stat-value.warning-val { color: var(--warning); }
+
+    .stat-label {
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      letter-spacing: 2px;
+      margin-top: 4px;
+    }
+
+    /* Current detection alert */
+    .alert-box {
+      padding: 14px;
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .alert-icon { font-size: 1.4rem; flex-shrink: 0; }
+
+    .alert-text {
+      font-size: 0.9rem;
+      color: var(--text-dim);
+      font-style: italic;
+    }
+
+    .alert-text.active-alert {
+      color: var(--warning);
+      font-style: normal;
+      font-weight: 600;
+      font-size: 1rem;
+      letter-spacing: 1px;
+    }
+
+    .alert-hindi {
+      font-size: 0.75rem;
+      color: var(--accent);
+      margin-top: 2px;
+      font-family: 'Share Tech Mono', monospace;
+    }
+
+    /* Detection log */
+    .log-list {
+      padding: 8px 0;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .log-list::-webkit-scrollbar { width: 3px; }
+    .log-list::-webkit-scrollbar-track { background: transparent; }
+    .log-list::-webkit-scrollbar-thumb { background: var(--border); }
+
+    .log-item {
+      padding: 7px 14px;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      border-left: 2px solid transparent;
+      display: flex;
+      gap: 10px;
+      align-items: baseline;
+      animation: slideIn 0.2s ease;
+    }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(-8px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    .log-item.new {
+      color: var(--text);
+      border-left-color: var(--accent);
+    }
+
+    .log-time { color: var(--text-dim); flex-shrink: 0; }
+    .log-obj { color: var(--accent3); }
+    .log-conf { color: var(--text-dim); margin-left: auto; }
+
+    /* Confidence color bar */
+    .conf-bar {
+      height: 3px;
+      background: var(--border);
+      margin: 0 14px 12px;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .conf-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent3), var(--accent));
+      transition: width 0.3s;
+    }
+
+    /* Object mapping reference */
+    .mapping-list { padding: 8px 0; }
+    .map-item {
+      padding: 6px 14px;
+      display: flex;
+      justify-content: space-between;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.68rem;
+    }
+    .map-key { color: var(--text-dim); }
+    .map-val { color: var(--accent); }
+
+    /* Loading state */
+    .loading-bar {
+      height: 2px;
+      background: var(--border);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .loading-bar::after {
+      content: '';
+      position: absolute;
+      top: 0; left: -100%;
+      width: 50%;
+      height: 100%;
+      background: var(--accent);
+      box-shadow: var(--glow);
+      animation: loading 1.2s ease infinite;
+    }
+
+    @keyframes loading {
+      to { left: 200%; }
+    }
+
+    /* FPS indicator */
+    .fps-badge {
+      position: absolute;
+      top: 10px; right: 10px;
+      background: rgba(8, 12, 16, 0.8);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      z-index: 10;
+      border-radius: 2px;
+    }
+
+    /* Toast notification */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--panel);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 10px 20px;
+      font-family: 'Share Tech Mono', monospace;
+      font-size: 0.8rem;
+      letter-spacing: 2px;
+      border-radius: 3px;
+      transition: transform 0.3s ease;
+      z-index: 9999;
+      box-shadow: var(--glow);
+    }
+
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    @media (max-width: 768px) {
+      .main-layout { flex-direction: column; }
+      .side-panel { width: 100%; }
+      .title { font-size: 1.4rem; letter-spacing: 2px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="title">Obstacle Detection System</div>
+  <div class="subtitle">Real-time · TensorFlow.js · Hindi Voice · COCO-SSD</div>
+</header>
+
+<div class="main-layout">
+
+  <!-- VIDEO FEED -->
+  <div class="video-section">
+    <div class="video-wrapper">
+      <video id="video" autoplay muted playsinline></video>
+      <canvas id="canvas"></canvas>
+      <div class="fps-badge" id="fpsBadge">-- FPS</div>
+      <div class="video-overlay" id="videoOverlay">
+        <div class="overlay-icon">📷</div>
+        <div class="overlay-text">CAMERA INACTIVE</div>
+      </div>
+    </div>
+    <div class="controls">
+      <button class="btn-toggle" id="toggleBtn" onclick="toggleDetection()">▶ START DETECTION</button>
+      <button class="btn-mute" id="muteBtn" onclick="toggleMute()" title="Toggle Voice">🔊</button>
+    </div>
+  </div>
+
+  <!-- SIDE PANEL -->
+  <div class="side-panel">
+
+    <!-- Status -->
+    <div class="panel-card">
+      <div class="card-header">
+        <span class="dot inactive" id="statusDot"></span>
+        SYSTEM STATUS
+      </div>
+      <div class="loading-bar" id="loadingBar" style="display:none"></div>
+      <div class="status-grid">
+        <div class="stat-cell">
+          <div class="stat-value" id="detCount">0</div>
+          <div class="stat-label">DETECTIONS</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-value" id="objCount">0</div>
+          <div class="stat-label">OBJECTS NOW</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-value" id="confVal">--%</div>
+          <div class="stat-label">CONFIDENCE</div>
+        </div>
+        <div class="stat-cell">
+          <div class="stat-value" id="announceCount">0</div>
+          <div class="stat-label">VOICE ALERTS</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Current Alert -->
+    <div class="panel-card">
+      <div class="card-header">
+        <span class="dot warning inactive" id="alertDot"></span>
+        CURRENT DETECTION
+      </div>
+      <div class="alert-box">
+        <div class="alert-icon" id="alertIcon">👁️</div>
+        <div>
+          <div class="alert-text" id="alertText">Koi cheez nahi mili...</div>
+          <div class="alert-hindi" id="alertHindi"></div>
+        </div>
+      </div>
+      <div class="conf-bar"><div class="conf-fill" id="confFill" style="width:0%"></div></div>
+    </div>
+
+    <!-- Detection Log -->
+    <div class="panel-card">
+      <div class="card-header">
+        <span class="dot" id="logDot"></span>
+        DETECTION LOG
+      </div>
+      <div class="log-list" id="logList">
+        <div class="log-item">
+          <span class="log-time">--:--:--</span>
+          <span>Waiting for detections...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hindi Mapping Reference -->
+    <div class="panel-card">
+      <div class="card-header">
+        <span class="dot" style="background:var(--accent3)"></span>
+        HINDI OBJECT MAP
+      </div>
+      <div class="mapping-list" id="mappingList"></div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // ─── HINDI OBJECT MAPPING ───────────────────────────────────────────────────
+  const HINDI_MAP = {
+    'person':      { hindi: 'insaan',    phrase: 'Saamne insaan hai',       icon: '🧍', color: '#ff3d71' },
+    'bicycle':     { hindi: 'cycle',    phrase: 'Saamne cycle hai',        icon: '🚲', color: '#ffb300' },
+    'car':         { hindi: 'car',      phrase: 'Saamne car hai',        icon: '🚗', color: '#ff3d71' },
+    'motorcycle':  { hindi: 'bike',     phrase: 'Saamne bike hai',         icon: '🏍️', color: '#ff3d71' },
+    'bus':         { hindi: 'bus',      phrase: 'Saamne bus hai',          icon: '🚌', color: '#ff3d71' },
+    'truck':       { hindi: 'truck',    phrase: 'Saamne truck hai',        icon: '🚛', color: '#ff3d71' },
+    'chair':       { hindi: 'kursi',    phrase: 'aage kursi hai kripya savdhaani se',        icon: '🪑', color: '#00e5ff' },
+    'couch':       { hindi: 'sofa',     phrase: 'Saavdhaani se aage bade aage sofa hai',         icon: '🛋️', color: '#00e5ff' },
+    'bed':         { hindi: 'palang',   phrase: 'Saamne palang hai',       icon: '🛏️', color: '#00e5ff' },
+    'dining table':{ hindi: 'mez',      phrase: 'Saamne mez hai',          icon: '🪞', color: '#00e5ff' },
+    'toilet':      { hindi: 'toilet',   phrase: 'Saamne toilet hai',       icon: '🚽', color: '#00e676' },
+    'door':        { hindi: 'darwaza',  phrase: 'Saamne darwaza hai',      icon: '🚪', color: '#00e676' },
+    'stairs':      { hindi: 'seedi',    phrase: 'Saamne seedi hai',        icon: '🪜', color: '#ffb300' },
+    'dog':         { hindi: 'kutta',    phrase: 'Saamne kutta hai',        icon: '🐕', color: '#ff3d71' },
+    'cat':         { hindi: 'billi',    phrase: 'Saamne billi hai',        icon: '🐈', color: '#ffb300' },
+    'bottle':      { hindi: 'bottle',   phrase: 'bottle aapke saamne hii rakhi hai',       icon: '🍶', color: '#00e5ff' },
+    'cup':         { hindi: 'glass',    phrase: 'glass aapke saamne hii hai',        icon: '☕', color: '#00e5ff' },
+    'backpack':    { hindi: 'bag',      phrase: 'saamne bag hai',          icon: '🎒', color: '#00e676' },
+    'suitcase':    { hindi: 'suitcase', phrase: 'Saamne suitcase hai',     icon: '🧳', color: '#00e676' },
+    'umbrella':    { hindi: 'chhatri',  phrase: 'Saamne chhatri hai',      icon: '☂️', color: '#00e5ff' },
+    'bench':       { hindi: 'bench',    phrase: 'Saamne bench hai',        icon: '🪑', color: '#00e5ff' },
+    'laptop':      { hindi: 'laptop',   phrase: 'Saamne laptop hai',       icon: '💻', color: '#00e676' },
+    'tv':          { hindi: 'TV',       phrase: 'Saamne TV hai',           icon: '📺', color: '#00e676' },
+    'cell phone':  { hindi: 'phone',    phrase: 'Saamne phone hai',        icon: '📱', color: '#00e676' },
+    'book':        { hindi: 'kitaab',   phrase: 'saamne kitaab hai',       icon: '📚', color: '#00e676' },
+    'potted plant':{ hindi: 'paudha',   phrase: 'Saamne paudha hai',       icon: '🪴', color: '#00e676' },
+    'vase':        { hindi: 'vase',     phrase: 'Saamne vase hai',         icon: '🏺', color: '#00e5ff' },
+    'clock':       { hindi: 'ghadi',    phrase: 'Saamne ghadi hai',        icon: '🕐', color: '#00e676' },
+  };
+
+  // Default for unmapped objects
+  function getHindiInfo(label) {
+    const lower = label.toLowerCase();
+    if (HINDI_MAP[lower]) return HINDI_MAP[lower];
+    return {
+      hindi: label,
+      phrase: `Saamne ${label} hai`,
+      icon: '⚠️',
+      color: '#ffb300'
+    };
+  }
+
+  // ─── APP STATE ────────────────────────────────────────────────────────────
+  let model = null;
+  let stream = null;
+  let animFrame = null;
+  let isRunning = false;
+  let isMuted = false;
+  let detectionCount = 0;
+  let announceCount = 0;
+  let lastAnnounceTime = {};   // label → timestamp (ms)
+  let lastFrameTime = performance.now();
+  let fpsSmooth = 0;
+  const ANNOUNCE_COOLDOWN = 2500; // ms between same-object announcements
+  const CONFIDENCE_THRESHOLD = 0.5;
+
+  // Populate mapping card
+  (function buildMappingList() {
+    const list = document.getElementById('mappingList');
+    const entries = Object.entries(HINDI_MAP).slice(0, 12);
+    list.innerHTML = entries.map(([k, v]) =>
+      `<div class="map-item"><span class="map-key">${k}</span><span class="map-val">${v.hindi}</span></div>`
+    ).join('') + `<div class="map-item"><span class="map-key" style="opacity:0.5">+${Object.keys(HINDI_MAP).length - 12} more</span></div>`;
+  })();
+
+  // ─── TOGGLE DETECTION ─────────────────────────────────────────────────────
+  async function toggleDetection() {
+    if (isRunning) {
+      stopDetection();
+    } else {
+      await startDetection();
+    }
+  }
+
+  async function startDetection() {
+    const btn = document.getElementById('toggleBtn');
+    btn.textContent = '⏳ LOADING MODEL...';
+    btn.disabled = true;
+
+    document.getElementById('loadingBar').style.display = 'block';
+
+    try {
+      // Get camera
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      const video = document.getElementById('video');
+      video.srcObject = stream;
+      await new Promise(r => video.onloadedmetadata = r);
+
+      // Size canvas
+      const canvas = document.getElementById('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      // Load model if not loaded
+      if (!model) {
+        showToast('Loading COCO-SSD model...');
+        model = await cocoSsd.load();
+        showToast('Model loaded! Starting...');
+      }
+
+      isRunning = true;
+      document.getElementById('videoOverlay').classList.add('hidden');
+      document.getElementById('statusDot').classList.remove('inactive');
+      document.getElementById('loadingBar').style.display = 'none';
+      btn.textContent = '⏹ STOP DETECTION';
+      btn.classList.add('active');
+      btn.disabled = false;
+
+      detect();
+    } catch (err) {
+      console.error(err);
+      showToast('Camera error: ' + err.message);
+      btn.textContent = '▶ START DETECTION';
+      btn.disabled = false;
+      document.getElementById('loadingBar').style.display = 'none';
+    }
+  }
+
+  function stopDetection() {
+    isRunning = false;
+    if (animFrame) cancelAnimationFrame(animFrame);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    document.getElementById('videoOverlay').classList.remove('hidden');
+    document.getElementById('statusDot').classList.add('inactive');
+    document.getElementById('alertDot').classList.add('inactive');
+    document.getElementById('toggleBtn').textContent = '▶ START DETECTION';
+    document.getElementById('toggleBtn').classList.remove('active');
+    document.getElementById('objCount').textContent = '0';
+    document.getElementById('alertText').textContent = 'Koi cheez nahi mili...';
+    document.getElementById('alertHindi').textContent = '';
+    document.getElementById('confFill').style.width = '0%';
+    document.getElementById('confVal').textContent = '--%';
+    document.getElementById('fpsBadge').textContent = '-- FPS';
+  }
+
+  // ─── DETECTION LOOP ───────────────────────────────────────────────────────
+  async function detect() {
+    if (!isRunning) return;
+
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    if (video.readyState === 4) {
+      // FPS
+      const now = performance.now();
+      const delta = now - lastFrameTime;
+      lastFrameTime = now;
+      fpsSmooth = fpsSmooth * 0.9 + (1000 / delta) * 0.1;
+      document.getElementById('fpsBadge').textContent = Math.round(fpsSmooth) + ' FPS';
+
+      // Run detection
+      const predictions = await model.detect(video);
+      const filtered = predictions.filter(p => p.score >= CONFIDENCE_THRESHOLD);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawPredictions(ctx, filtered, canvas.width, canvas.height);
+      updateUI(filtered);
+    }
+
+    animFrame = requestAnimationFrame(detect);
+  }
+
+  // ─── DRAW BOUNDING BOXES ──────────────────────────────────────────────────
+  function drawPredictions(ctx, predictions, w, h) {
+    predictions.forEach(pred => {
+      const info = getHindiInfo(pred.class);
+      const [x, y, bw, bh] = pred.bbox;
+      const conf = Math.round(pred.score * 100);
+
+      // Box
+      ctx.strokeStyle = info.color;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = info.color;
+      ctx.shadowBlur = 12;
+      ctx.strokeRect(x, y, bw, bh);
+      ctx.shadowBlur = 0;
+
+      // Corner accents
+      const cs = 12;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#fff';
+      // TL
+      ctx.beginPath(); ctx.moveTo(x, y + cs); ctx.lineTo(x, y); ctx.lineTo(x + cs, y); ctx.stroke();
+      // BR
+      ctx.beginPath(); ctx.moveTo(x + bw - cs, y + bh); ctx.lineTo(x + bw, y + bh); ctx.lineTo(x + bw, y + bh - cs); ctx.stroke();
+
+      // Label background
+      const label = `${info.icon} ${pred.class}  ${conf}%`;
+      ctx.font = 'bold 13px Rajdhani, sans-serif';
+      const tw = ctx.measureText(label).width;
+      const lx = Math.max(0, x);
+      const ly = Math.max(18, y - 2);
+
+      ctx.fillStyle = info.color + 'cc';
+      ctx.fillRect(lx, ly - 16, tw + 12, 20);
+
+      ctx.fillStyle = '#000';
+      ctx.fillText(label, lx + 6, ly);
+    });
+  }
+
+  // ─── UPDATE UI & TRIGGER VOICE ────────────────────────────────────────────
+  function updateUI(predictions) {
+    document.getElementById('objCount').textContent = predictions.length;
+
+    if (predictions.length === 0) {
+      document.getElementById('alertDot').classList.add('inactive');
+      document.getElementById('alertText').textContent = 'Koi cheez nahi mili...';
+      document.getElementById('alertHindi').textContent = '';
+      document.getElementById('alertIcon').textContent = '👁️';
+      document.getElementById('confFill').style.width = '0%';
+      document.getElementById('confVal').textContent = '--%';
+      return;
+    }
+
+    // Best detection
+    const best = predictions.reduce((a, b) => a.score > b.score ? a : b);
+    const info = getHindiInfo(best.class);
+    const conf = Math.round(best.score * 100);
+
+    document.getElementById('alertDot').classList.remove('inactive');
+    document.getElementById('alertIcon').textContent = info.icon;
+    document.getElementById('alertText').textContent = info.phrase;
+    document.getElementById('alertHindi').textContent = `[${best.class} · ${conf}%]`;
+    document.getElementById('confFill').style.width = conf + '%';
+    document.getElementById('confVal').textContent = conf + '%';
+
+    // Log unique detections
+    const now = Date.now();
+    predictions.forEach(pred => {
+      const label = pred.class;
+      const lastTime = lastAnnounceTime[label] || 0;
+      if (now - lastTime > ANNOUNCE_COOLDOWN) {
+        lastAnnounceTime[label] = now;
+        detectionCount++;
+        document.getElementById('detCount').textContent = detectionCount;
+        addLog(label, Math.round(pred.score * 100));
+
+        // Speak
+        if (!isMuted) {
+          const hindiInfo = getHindiInfo(label);
+          speak(hindiInfo.phrase);
+          announceCount++;
+          document.getElementById('announceCount').textContent = announceCount;
+        }
+      }
+    });
+  }
+
+  // ─── WEB SPEECH API ───────────────────────────────────────────────────────
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel(); // stop any ongoing speech
+
+    const utter = new SpeechSynthesisUtterance(text);
+
+    // Try to find a Hindi voice; fall back to any available voice
+    const voices = window.speechSynthesis.getVoices();
+    const hindiVoice = voices.find(v => v.lang.startsWith('hi') || v.lang.startsWith('ur'));
+    if (hindiVoice) utter.voice = hindiVoice;
+
+    utter.lang = 'hi-IN';
+    utter.rate = 0.9;
+    utter.pitch = 1.0;
+    utter.volume = 1.0;
+    window.speechSynthesis.speak(utter);
+  }
+
+  // Pre-load voices (some browsers need this)
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+  }
+
+  // ─── MUTE TOGGLE ─────────────────────────────────────────────────────────
+  function toggleMute() {
+    isMuted = !isMuted;
+    const btn = document.getElementById('muteBtn');
+    btn.textContent = isMuted ? '🔇' : '🔊';
+    btn.classList.toggle('muted', isMuted);
+    showToast(isMuted ? 'VOICE MUTED' : 'VOICE ACTIVE');
+    if (isMuted) window.speechSynthesis.cancel();
+  }
+
+  // ─── LOG ─────────────────────────────────────────────────────────────────
+  function addLog(label, conf) {
+    const list = document.getElementById('logList');
+    const now = new Date();
+    const time = now.toTimeString().slice(0, 8);
+    const info = getHindiInfo(label);
+
+    // Remove placeholder
+    const placeholder = list.querySelector('.log-item:not(.new)');
+    if (placeholder && placeholder.textContent.includes('Waiting')) placeholder.remove();
+
+    const item = document.createElement('div');
+    item.className = 'log-item new';
+    item.innerHTML = `
+      <span class="log-time">${time}</span>
+      <span class="log-obj">${info.icon} ${label}</span>
+      <span class="log-conf">${conf}%</span>
+    `;
+    list.insertBefore(item, list.firstChild);
+
+    // Keep only last 30 entries
+    while (list.children.length > 30) list.removeChild(list.lastChild);
+
+    // Remove "new" highlight after a second
+    setTimeout(() => item.classList.remove('new'), 1200);
+  }
+
+  // ─── TOAST ────────────────────────────────────────────────────────────────
+  let toastTimer;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Infinity Nails by Kamal | Virtual Studio</title>
+    <!-- Google Fonts: Playfair Display for Serifs, Montserrat for UI -->
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #050505;
+            --card-dark: #121212;
+            --gold: #D4AF37;
+            --gold-muted: #9e812b;
+            --text-light: #f5f5f5;
+            --text-dim: #a0a0a0;
+            --transition: all 0.4s cubic-bezier(0.165, 0.84, 0.44, 1);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            font-family: 'Montserrat', sans-serif;
+            overflow-x: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Typography */
+        h1, h2, h3 {
+            font-family: 'Playfair Display', serif;
+            letter-spacing: 1px;
+        }
+
+        .gold-text {
+            color: var(--gold);
+        }
+
+        /* Layout Structure */
+        header {
+            padding: 1.5rem;
+            text-align: center;
+            border-bottom: 1px solid rgba(212, 175, 55, 0.2);
+            background: rgba(5, 5, 5, 0.9);
+            z-index: 100;
+        }
+
+        main {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Canvas/Preview Area */
+        .preview-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at center, #1a1a1a 0%, #050505 100%);
+            padding: 2rem;
+            position: relative;
+        }
+
+        #hand-preview-wrapper {
+            position: relative;
+            max-width: 100%;
+            max-height: 70vh;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #hand-image {
+            max-width: 100%;
+            max-height: 70vh;
+            object-fit: contain;
+            transition: var(--transition);
+        }
+
+        .preview-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-style: italic;
+            color: var(--gold);
+            opacity: 0.6;
+            border: 2px dashed rgba(212, 175, 55, 0.3);
+            border-radius: 20px;
+        }
+
+        /* Sidebar (Desktop) / Bottom Sheet (Mobile) */
+        .controls-panel {
+            width: 400px;
+            background: var(--card-dark);
+            border-left: 1px solid rgba(212, 175, 55, 0.2);
+            display: flex;
+            flex-direction: column;
+            z-index: 90;
+            transition: var(--transition);
+        }
+
+        .panel-content {
+            padding: 2rem;
+            flex: 1;
+            overflow-y: auto;
+        }
+
+        .step-container {
+            display: none;
+            animation: fadeIn 0.5s ease;
+        }
+
+        .step-container.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* UI Components */
+        .section-title {
+            margin-bottom: 1.5rem;
+            border-left: 3px solid var(--gold);
+            padding-left: 1rem;
+        }
+
+        .grid-options {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+        }
+
+        .option-card {
+            background: #1a1a1a;
+            border: 1px solid #333;
+            padding: 1rem;
+            border-radius: 8px;
+            cursor: pointer;
+            text-align: center;
+            transition: var(--transition);
+        }
+
+        .option-card:hover {
+            border-color: var(--gold);
+            background: #222;
+        }
+
+        .option-card.selected {
+            border-color: var(--gold);
+            background: rgba(214, 175, 55, 0.1);
+            box-shadow: 0 0 15px rgba(214, 175, 55, 0.2);
+        }
+
+        .color-scroll {
+            display: flex;
+            overflow-x: auto;
+            gap: 1rem;
+            padding-bottom: 1rem;
+            scrollbar-width: thin;
+            scrollbar-color: var(--gold) #1a1a1a;
+        }
+
+        .color-item {
+            flex: 0 0 80px;
+            text-align: center;
+            cursor: pointer;
+        }
+
+        .color-swatch {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            margin: 0 auto 0.5rem;
+            border: 2px solid transparent;
+            transition: var(--transition);
+        }
+
+        .color-item.selected .color-swatch {
+            border-color: var(--gold);
+            transform: scale(1.1);
+        }
+
+        .color-name {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+        }
+
+        /* Buttons */
+        .nav-footer {
+            padding: 1.5rem;
+            display: flex;
+            justify-content: space-between;
+            background: #0a0a0a;
+            border-top: 1px solid #333;
+        }
+
+        .btn {
+            padding: 0.8rem 1.5rem;
+            border-radius: 4px;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            transition: var(--transition);
+            font-size: 0.8rem;
+        }
+
+        .btn-outline {
+            background: transparent;
+            border: 1px solid var(--gold);
+            color: var(--gold);
+        }
+
+        .btn-outline:hover {
+            background: var(--gold);
+            color: black;
+        }
+
+        .btn-gold {
+            background: var(--gold);
+            color: black;
+        }
+
+        .btn-gold:hover {
+            background: #f1c40f;
+            transform: translateY(-2px);
+        }
+
+        /* Loading Spinner */
+        #loading-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+            border-radius: 20px;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 3px solid rgba(212, 175, 55, 0.3);
+            border-top: 3px solid var(--gold);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 1rem;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Upload Area */
+        .upload-zone {
+            border: 2px dashed #444;
+            padding: 2rem;
+            text-align: center;
+            border-radius: 12px;
+            margin-bottom: 2rem;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+
+        .upload-zone:hover {
+            border-color: var(--gold);
+            background: rgba(212, 175, 55, 0.05);
+        }
+
+        /* Comparison View */
+        .comparison-container {
+            display: flex;
+            gap: 20px;
+            width: 100%;
+        }
+
+        .compare-box {
+            flex: 1;
+            text-align: center;
+        }
+
+        .compare-img {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+            border-radius: 10px;
+            border: 1px solid var(--gold);
+            margin-bottom: 0.5rem;
+        }
+
+        /* Mobile Adjustments */
+        @media (max-width: 900px) {
+            main {
+                flex-direction: column;
+            }
+            .controls-panel {
+                width: 100%;
+                height: 400px;
+                border-left: none;
+                border-top: 1px solid var(--gold);
+            }
+            #hand-preview-wrapper {
+                max-height: 40vh;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>INFINITY NAILS <span class="gold-text">by Kamal</span></h1>
+        <p style="font-size: 0.7rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 3px;">Virtual Couture Studio</p>
+    </header>
+
+    <main>
+        <div class="preview-container">
+            <div id="hand-preview-wrapper">
+                <img id="hand-image" src="https://images.unsplash.com/photo-1522337660859-02fbefca4702?auto=format&fit=crop&q=80&w=1000" alt="Nail Preview">
+                <div id="preview-overlay" class="preview-overlay">
+                    <span>Upload Hand Image to Begin</span>
+                </div>
+                
+                <div id="loading-overlay">
+                    <div class="spinner"></div>
+                    <p class="gold-text">Applying Design...</p>
+                </div>
+            </div>
+
+            <!-- Status Indicator -->
+            <div id="status-bar" style="margin-top: 1rem; font-size: 0.8rem; color: var(--gold-muted);">
+                Current Selection: <span id="current-selection-text">None</span>
+            </div>
+        </div>
+
+        <aside class="controls-panel">
+            <div class="panel-content">
+                
+                <!-- Step 1: Shape -->
+                <div id="step-1" class="step-container active">
+                    <h2 class="section-title">01. Shape & Canvas</h2>
+                    <div class="upload-zone" onclick="document.getElementById('file-input').click()">
+                        <p>Upload Your Hand Photo</p>
+                        <small style="color: var(--text-dim)">or use our model image</small>
+                        <input type="file" id="file-input" hidden accept="image/*">
+                    </div>
+                    
+                    <h3 style="margin-bottom: 1rem; font-size: 1rem;">Select Nail Shape</h3>
+                    <div class="grid-options" id="shape-grid">
+                        <div class="option-card" data-value="Almond">Almond</div>
+                        <div class="option-card" data-value="Coffin">Coffin</div>
+                        <div class="option-card" data-value="Stiletto">Stiletto</div>
+                        <div class="option-card" data-value="Square">Square</div>
+                        <div class="option-card" data-value="Oval">Oval</div>
+                        <div class="option-card" data-value="Squoval">Squoval</div>
+                        <div class="option-card" data-value="Ballerina">Ballerina</div>
+                        <div class="option-card" data-value="Mountain Peak">Peak</div>
+                        <div class="option-card" data-value="Lipstick">Lipstick</div>
+                        <div class="option-card" data-value="Flare">Flare</div>
+                    </div>
+                </div>
+
+                <!-- Step 2: Color -->
+                <div id="step-2" class="step-container">
+                    <h2 class="section-title">02. Base Color</h2>
+                    <p style="color: var(--text-dim); margin-bottom: 1.5rem; font-size: 0.9rem;">Choose from 30 luxury shades</p>
+                    <div class="color-scroll" id="color-palette">
+                        <!-- Colors generated by JS -->
+                    </div>
+                </div>
+
+                <!-- Step 3: Artistry -->
+                <div id="step-3" class="step-container">
+                    <h2 class="section-title">03. The Artistry Collection</h2>
+                    <div class="grid-options" id="artistry-grid" style="grid-template-columns: 1fr;">
+                        <!-- Designs generated by JS -->
+                    </div>
+                </div>
+
+                <!-- Step 4: Finish -->
+                <div id="step-4" class="step-container">
+                    <h2 class="section-title">04. Masterpiece</h2>
+                    <div class="comparison-container">
+                        <div class="compare-box">
+                            <img id="final-before" src="" class="compare-img">
+                            <small>Natural</small>
+                        </div>
+                        <div class="compare-box">
+                            <img id="final-after" src="" class="compare-img">
+                            <small>Infinity Design</small>
+                        </div>
+                    </div>
+                    <div style="margin-top: 2rem; text-align: center;">
+                        <button class="btn btn-gold w-full" style="width: 100%;" onclick="downloadImage()">Download Masterpiece</button>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="nav-footer">
+                <button class="btn btn-outline" id="prev-btn" style="visibility: hidden;">Back</button>
+                <button class="btn btn-gold" id="next-btn">Next Step</button>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        // State Management
+        let currentStep = 1;
+        const totalSteps = 4;
+        let selectedShape = "None";
+        let selectedColor = "None";
+        let selectedDesign = "None";
+        let originalImage = "https://images.unsplash.com/photo-1522337660859-02fbefca4702?auto=format&fit=crop&q=80&w=1000";
+
+        // Data: Colors
+        const luxuryColors = [
+            { name: "Royal Velvet", hex: "#261a3d" },
+            { name: "Silk Rose", hex: "#db7093" },
+            { name: "Champagne Toast", hex: "#f3e5ab" },
+            { name: "Midnight Onyx", hex: "#0a0a0a" },
+            { name: "Parisian White", hex: "#fcfcfc" },
+            { name: "Sahara Sand", hex: "#c2b280" },
+            { name: "Tuscan Sun", hex: "#ffcc33" },
+            { name: "Emerald Isle", hex: "#008080" },
+            { name: "Crimson Peak", hex: "#990000" },
+            { name: "Lilac Haze", hex: "#c8a2c8" },
+            { name: "Slate Grey", hex: "#708090" },
+            { name: "Nude Blush", hex: "#f2d2bd" },
+            { name: "Copper Mine", hex: "#b87333" },
+            { name: "Deep Navy", hex: "#000080" },
+            { name: "Mint Sorbet", hex: "#98ff98" }
+        ];
+
+        // Data: Artistry Grid (20 Designs)
+        const artistryDesigns = [
+            { id: "french", name: "French Classic", cat: "The Minimalist", desc: "Timeless white tips." },
+            { id: "microgold", name: "Micro-Gold Rim", cat: "The Minimalist", desc: "Ultra-thin gold foil." },
+            { id: "pearl", name: "Single Pearl", cat: "The Minimalist", desc: "Minimalist pearl accent." },
+            { id: "glaze", name: "Vanilla Glaze", cat: "The Minimalist", desc: "Iridescent chrome finish." },
+            { id: "marble", name: "White Marble", cat: "The Textures", desc: "Grey and gold veins." },
+            { id: "cateye", name: "Velvet Cat-Eye", cat: "The Textures", desc: "Magnetic shimmer shift." },
+            { id: "charcoal", name: "Matte Charcoal", cat: "The Textures", desc: "Flat high-fashion finish." },
+            { id: "diamond", name: "Crushed Diamond", cat: "The Textures", desc: "Maximum reflective sparkle." },
+            { id: "moon", name: "Celestial Moon", cat: "The Modern Art", desc: "Gold stars and crescents." },
+            { id: "swirl", name: "Abstract Swirl", cat: "The Modern Art", desc: "Flowing organic lines." },
+            { id: "tortoise", name: "Tortoise Shell", cat: "The Modern Art", desc: "Warm amber patterns." },
+            { id: "aura", name: "Aura Glow", cat: "The Modern Art", desc: "Bleeding center gradient." },
+            { id: "metallic", name: "Chrome Metallic", cat: "The Bold Look", desc: "Mirror liquid metal." },
+            { id: "animal", name: "Animal Instinct", cat: "The Bold Look", desc: "Subtle leopard accents." },
+            { id: "sunset", name: "Ombré Sunset", cat: "The Bold Look", desc: "Deep rose to orange." },
+            { id: "goldflake", name: "Gold Flake", cat: "The Bold Look", desc: "Real-look gold leaf." },
+            { id: "filigree", name: "Royal Filigree", cat: "The Luxury Edit", desc: "Intricate lace patterns." },
+            { id: "quartz", name: "Quartz Crystal", cat: "The Luxury Edit", desc: "Transparent pink stone cracks." },
+            { id: "doublefrench", name: "Double French", cat: "The Luxury Edit", desc: "Two thin modern lines." },
+            { id: "flora", name: "Midnight Flora", cat: "The Luxury Edit", desc: "Dark moody silhouettes." }
+        ];
+
+        // DOM Elements
+        const nextBtn = document.getElementById('next-btn');
+        const prevBtn = document.getElementById('prev-btn');
+        const fileInput = document.getElementById('file-input');
+        const handImage = document.getElementById('hand-image');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const selectionText = document.getElementById('current-selection-text');
+
+        // Initialization
+        window.onload = () => {
+            initColors();
+            initArtistry();
+            setupInteractions();
+        };
+
+        function initColors() {
+            const palette = document.getElementById('color-palette');
+            luxuryColors.forEach(color => {
+                const item = document.createElement('div');
+                item.className = 'color-item';
+                item.innerHTML = `
+                    <div class="color-swatch" style="background: ${color.hex}"></div>
+                    <div class="color-name">${color.name}</div>
+                `;
+                item.onclick = () => {
+                    document.querySelectorAll('.color-item').forEach(el => el.classList.remove('selected'));
+                    item.classList.add('selected');
+                    selectedColor = color.name;
+                    updateSelectionUI();
+                };
+                palette.appendChild(item);
+            });
+        }
+
+        function initArtistry() {
+            const grid = document.getElementById('artistry-grid');
+            artistryDesigns.forEach(design => {
+                const card = document.createElement('div');
+                card.className = 'option-card';
+                card.style.textAlign = 'left';
+                card.innerHTML = `
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <strong class="gold-text">${design.name}</strong>
+                            <div style="font-size: 0.7rem; color: #888;">${design.cat}</div>
+                        </div>
+                        <div style="font-size: 0.6rem; opacity: 0.6;">Select</div>
+                    </div>
+                `;
+                card.onclick = () => applyDesign(design);
+                grid.appendChild(card);
+            });
+        }
+
+        function applyDesign(design) {
+            loadingOverlay.style.display = 'flex';
+            
+            setTimeout(() => {
+                loadingOverlay.style.display = 'none';
+                selectedDesign = design.name;
+                updateSelectionUI();
+                
+                // Visual Simulation: subtle filter change
+                handImage.style.filter = "contrast(1.1) brightness(1.05) saturate(1.1)";
+                
+                document.querySelectorAll('#artistry-grid .option-card').forEach(el => el.classList.remove('selected'));
+                event.currentTarget.classList.add('selected');
+            }, 1000);
+        }
+
+        function setupInteractions() {
+            // Shape Selection
+            document.querySelectorAll('#shape-grid .option-card').forEach(card => {
+                card.onclick = () => {
+                    document.querySelectorAll('#shape-grid .option-card').forEach(c => c.classList.remove('selected'));
+                    card.classList.add('selected');
+                    selectedShape = card.dataset.value;
+                    updateSelectionUI();
+                };
+            });
+
+            // Navigation
+            nextBtn.onclick = () => {
+                if (currentStep < totalSteps) {
+                    currentStep++;
+                    updateStepUI();
+                }
+            };
+
+            prevBtn.onclick = () => {
+                if (currentStep > 1) {
+                    currentStep--;
+                    updateStepUI();
+                }
+            };
+
+            // Image Upload
+            fileInput.onchange = (e) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        originalImage = event.target.result;
+                        handImage.src = originalImage;
+                        document.getElementById('preview-overlay').style.display = 'none';
+                    };
+                    reader.readAsDataURL(file);
+                }
+            };
+        }
+
+        function updateStepUI() {
+            document.querySelectorAll('.step-container').forEach(step => step.classList.remove('active'));
+            document.getElementById(`step-${currentStep}`).classList.add('active');
+
+            // Button visibility
+            prevBtn.style.visibility = (currentStep === 1) ? 'hidden' : 'visible';
+            nextBtn.innerText = (currentStep === totalSteps) ? 'Restart' : 'Next Step';
+            
+            if (currentStep === totalSteps) {
+                document.getElementById('final-before').src = originalImage;
+                document.getElementById('final-after').src = handImage.src;
+                nextBtn.onclick = () => location.reload();
+            }
+
+            window.scrollTo(0,0);
+        }
+
+        function updateSelectionUI() {
+            selectionText.innerHTML = `${selectedShape} | ${selectedColor} | ${selectedDesign}`;
+        }
+
+        function downloadImage() {
+            // Simple logic to trigger a download of the current "designed" view
+            const link = document.createElement('a');
+            link.download = 'InfinityNails_Masterpiece.png';
+            link.href = handImage.src;
+            link.click();
+            
+            // Notification alternative to alert
+            const msg = document.createElement('div');
+            msg.style = "position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--gold); color: black; padding: 10px 20px; border-radius: 5px; font-weight: bold; z-index: 1000;";
+            msg.innerText = "Masterpiece Downloaded Successfully";
+            document.body.appendChild(msg);
+            setTimeout(() => msg.remove(), 3000);
+        }
+    </script>
+</body>
+</html>

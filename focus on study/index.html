@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FocusGuard • Distraction Detector</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500&amp;display=swap');
+        
+        :root {
+            --tw-color-primary: #00ff9d;
+        }
+        
+        body {
+            font-family: 'Inter', system_ui, sans-serif;
+        }
+        
+        .title-font {
+            font-family: 'Space Grotesk', sans-serif;
+        }
+        
+        #video-container {
+            position: relative;
+            border-radius: 2rem;
+            overflow: hidden;
+            box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.4);
+        }
+        
+        #video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        
+        .overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: none;
+        }
+        
+        .scan-line {
+            animation: scan 4s linear infinite;
+        }
+        
+        @keyframes scan {
+            0% { transform: translateY(-100%); }
+            100% { transform: translateY(400%); }
+        }
+        
+        .status-pill {
+            animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-white min-h-screen pb-12">
+    <div class="max-w-7xl mx-auto px-6 pt-8">
+        <!-- Header -->
+        <div class="flex items-center justify-between mb-10">
+            <div class="flex items-center gap-x-3">
+                <div class="w-10 h-10 bg-emerald-500 rounded-2xl flex items-center justify-center text-2xl shadow-inner">👁️</div>
+                <h1 class="title-font text-4xl tracking-[-1px]">FocusGuard</h1>
+                <span class="px-3 py-1 text-xs font-medium bg-emerald-500/10 text-emerald-400 rounded-3xl border border-emerald-400/30">REAL-TIME AI</span>
+            </div>
+            
+            <div class="flex items-center gap-x-8 text-sm">
+                <div class="flex items-center gap-x-2">
+                    <div class="w-3 h-3 bg-emerald-400 rounded-full animate-pulse"></div>
+                    <span id="model-status" class="font-medium text-emerald-400">Model ready</span>
+                </div>
+                <a href="#" onclick="showInfo()" 
+                   class="flex items-center gap-x-1.5 text-zinc-400 hover:text-white transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 01-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    How it works
+                </a>
+            </div>
+            
+            <div class="flex items-center gap-x-3">
+                <button onclick="toggleMute()" 
+                        id="mute-btn"
+                        class="flex items-center gap-x-2 px-5 h-11 bg-zinc-900 hover:bg-zinc-800 rounded-3xl text-sm font-medium transition-all active:scale-95">
+                    🔊
+                    <span id="mute-text">Sound ON</span>
+                </button>
+                
+                <div onclick="window.location.reload()" 
+                     class="w-11 h-11 flex items-center justify-center bg-zinc-900 hover:bg-red-500/10 hover:text-red-400 rounded-3xl cursor-pointer transition-all">
+                    ⟳
+                </div>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            
+            <!-- Controls Sidebar -->
+            <div class="lg:col-span-3 space-y-8">
+                
+                <!-- Audio Upload -->
+                <div class="bg-zinc-900 rounded-3xl p-6 border border-white/5">
+                    <h2 class="text-lg font-semibold mb-4 flex items-center gap-x-2">
+                        <span class="text-amber-400">🎵</span>
+                        Custom Distraction Sound
+                    </h2>
+                    <p class="text-zinc-400 text-sm mb-4">Upload an MP3 of your choice. It will play instantly when a phone is detected.</p>
+                    
+                    <div class="flex flex-col gap-y-3">
+                        <label id="upload-label" 
+                               onclick="document.getElementById('audio-upload').click()"
+                               class="cursor-pointer flex items-center justify-center gap-x-3 border border-dashed border-zinc-400 hover:border-amber-400 rounded-3xl h-14 transition-colors">
+                            <span class="text-2xl">📤</span>
+                            <span id="upload-text" class="font-medium">Choose MP3 file</span>
+                        </label>
+                        
+                        <input type="file" id="audio-upload" accept="audio/mp3,audio/mpeg,audio/wav" class="hidden" onchange="handleAudioUpload(event)">
+                        
+                        <div id="audio-info" class="hidden px-4 py-3 bg-zinc-800 rounded-2xl text-sm flex items-center justify-between">
+                            <div class="flex items-center gap-x-2">
+                                <span id="audio-icon" class="text-xl">🎵</span>
+                                <div>
+                                    <div id="audio-filename" class="font-medium text-white text-ellipsis max-w-[160px] overflow-hidden">filename.mp3</div>
+                                    <div id="audio-status" class="text-emerald-400 text-xs">Ready to play</div>
+                                </div>
+                            </div>
+                            <button onclick="clearAudio()" 
+                                    class="text-red-400 hover:text-red-300 text-xl leading-none">×</button>
+                        </div>
+                        
+                        <div class="text-xs text-zinc-500 flex items-center gap-x-1">
+                            <span class="inline-block w-2 h-2 bg-amber-400 rounded-full"></span>
+                            No file uploaded = uses built-in alert tone
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Webcam Controls -->
+                <div class="bg-zinc-900 rounded-3xl p-6 border border-white/5">
+                    <h2 class="text-lg font-semibold mb-4">Webcam</h2>
+                    
+                    <div class="flex gap-3">
+                        <button onclick="startWebcam()" 
+                                id="start-btn"
+                                class="flex-1 bg-emerald-500 hover:bg-emerald-600 h-14 rounded-3xl text-white font-semibold text-lg flex items-center justify-center gap-x-2 transition-all active:scale-[0.97]">
+                            <span>📹</span>
+                            START CAMERA
+                        </button>
+                        
+                        <button onclick="stopWebcam()" 
+                                id="stop-btn"
+                                class="flex-1 bg-zinc-800 hover:bg-zinc-700 h-14 rounded-3xl font-semibold text-lg flex items-center justify-center gap-x-2 transition-all active:scale-[0.97] disabled:opacity-40"
+                                disabled>
+                            STOP
+                        </button>
+                    </div>
+                    
+                    <div id="webcam-permission" class="mt-4 text-xs text-zinc-400 flex items-start gap-x-2">
+                        <span class="text-xl mt-px">ℹ️</span>
+                        <span>First click will ask for camera permission. Make sure you're in a well-lit room.</span>
+                    </div>
+                    
+                    <!-- Current mode indicator -->
+                    <div class="mt-8 pt-6 border-t border-white/10">
+                        <div class="flex justify-between text-sm mb-2">
+                            <span class="text-zinc-400">CURRENT MODE</span>
+                            <span id="mode-indicator" class="font-mono text-emerald-400">STANDBY</span>
+                        </div>
+                        <div id="mode-bar" 
+                             class="h-2 bg-gradient-to-r from-emerald-400 via-amber-400 to-red-400 rounded-3xl relative overflow-hidden">
+                            <div id="mode-progress" class="absolute h-full w-1/3 bg-white/30 animate-[pulse_1.5s_ease-in-out_infinite]"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Instructions -->
+                <div class="text-xs leading-relaxed text-zinc-400 space-y-3 bg-zinc-900/50 rounded-3xl p-6 border border-white/5">
+                    <div class="flex gap-x-3">
+                        <div class="shrink-0 w-5 h-5 flex items-center justify-center rounded-2xl bg-red-400/10 text-red-400">📱</div>
+                        <div><strong class="text-red-400">Phone detected</strong> → red overlay + your sound plays once per sighting</div>
+                    </div>
+                    <div class="flex gap-x-3">
+                        <div class="shrink-0 w-5 h-5 flex items-center justify-center rounded-2xl bg-emerald-400/10 text-emerald-400">📖</div>
+                        <div><strong class="text-emerald-400">Book detected</strong> → green “STUDY MODE ACTIVE” overlay</div>
+                    </div>
+                    <div class="text-zinc-500">Uses COCO-SSD model • Runs 100% in your browser • No data leaves your device</div>
+                </div>
+            </div>
+            
+            <!-- Main Video Area -->
+            <div class="lg:col-span-9">
+                <div id="video-container" class="aspect-video bg-black relative">
+                    
+                    <!-- Video feed -->
+                    <video id="video" autoplay playsinline muted class="w-full h-full"></video>
+                    
+                    <!-- Phone distraction overlay -->
+                    <div id="phone-overlay" class="overlay hidden bg-red-500/30 backdrop-blur-[2px]">
+                        <div class="text-center">
+                            <div class="inline-flex items-center gap-x-4 bg-red-600 text-white text-5xl font-bold px-10 py-5 rounded-3xl shadow-2xl border-4 border-white/50">
+                                📱
+                                <span>DISTRACTION DETECTED</span>
+                            </div>
+                            <p id="phone-subtext" class="text-red-100 mt-6 text-lg tracking-[2px] font-medium">Phone in frame • Sound playing</p>
+                            
+                            <!-- Animated scan line -->
+                            <div class="absolute inset-0 pointer-events-none">
+                                <div class="scan-line w-full h-1 bg-gradient-to-r from-transparent via-white to-transparent opacity-30"></div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Book study overlay -->
+                    <div id="book-overlay" class="overlay hidden bg-emerald-500/30 backdrop-blur-[2px]">
+                        <div class="text-center">
+                            <div class="inline-flex items-center gap-x-4 bg-emerald-600 text-white text-5xl font-bold px-10 py-5 rounded-3xl shadow-2xl border-4 border-white/50">
+                                📖
+                                <span>STUDY MODE ACTIVE</span>
+                            </div>
+                            <p class="text-emerald-100 mt-6 text-lg tracking-[2px] font-medium">Keep going — book detected</p>
+                        </div>
+                    </div>
+                    
+                    <!-- Camera not started placeholder -->
+                    <div id="placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/90 text-center z-10 transition-opacity">
+                        <div class="w-24 h-24 rounded-3xl bg-gradient-to-br from-emerald-400 to-cyan-400 flex items-center justify-center text-6xl mb-8 shadow-2xl">📹</div>
+                        <h3 class="text-3xl font-semibold mb-2">Ready to focus?</h3>
+                        <p class="max-w-xs text-zinc-400">Click START CAMERA to begin real-time object detection with TensorFlow.js</p>
+                        <div class="mt-8 flex items-center gap-x-2 text-xs uppercase tracking-widest text-zinc-500">
+                            <div class="h-px w-12 bg-white/30"></div>
+                            POWERED BY COCO-SSD
+                            <div class="h-px w-12 bg-white/30"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- Live FPS / confidence badge -->
+                    <div class="absolute top-6 right-6 bg-black/70 text-white text-xs font-mono px-4 h-8 rounded-3xl flex items-center gap-x-2 backdrop-blur-md">
+                        <div class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></div>
+                        LIVE
+                        <span id="confidence" class="font-semibold text-emerald-400">—</span>
+                    </div>
+                </div>
+                
+                <!-- Status bar -->
+                <div class="mt-5 bg-zinc-900 rounded-3xl px-8 py-5 flex items-center justify-between border border-white/5">
+                    <div class="flex items-center gap-x-3">
+                        <span class="uppercase text-xs tracking-[1px] font-medium text-zinc-400">WHAT THE CAMERA SEES</span>
+                        <div id="status-main" class="text-lg font-semibold text-white">Waiting for camera…</div>
+                    </div>
+                    
+                    <!-- Detected objects pills -->
+                    <div id="detections" class="flex items-center gap-x-2 flex-wrap"></div>
+                    
+                    <div onclick="showLegend()" class="text-emerald-400 text-sm flex items-center cursor-pointer hover:underline">
+                        LEGEND 
+                        <span class="ml-1 text-lg leading-none">↓</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Info Modal -->
+    <div onclick="if(event.target.id === 'info-modal') hideInfo()" 
+         id="info-modal"
+         class="hidden fixed inset-0 bg-black/70 flex items-end lg:items-center justify-center z-50">
+        <div onclick="event.stopImmediatePropagation()" 
+             class="bg-zinc-900 rounded-t-3xl lg:rounded-3xl w-full max-w-lg mx-4 lg:mx-0 p-8 text-white">
+            <h2 class="text-2xl font-semibold mb-6">How FocusGuard Works</h2>
+            <ul class="space-y-6 text-sm">
+                <li class="flex gap-x-4">
+                    <span class="font-mono text-emerald-400 text-xl">01</span>
+                    <div>TensorFlow.js loads the COCO-SSD model (MobileNet-based) entirely in your browser.</div>
+                </li>
+                <li class="flex gap-x-4">
+                    <span class="font-mono text-emerald-400 text-xl">02</span>
+                    <div>Your webcam feed is analyzed ~every frame. Only “cell phone” and “book” classes matter.</div>
+                </li>
+                <li class="flex gap-x-4">
+                    <span class="font-mono text-emerald-400 text-xl">03</span>
+                    <div>Phone detected → red overlay + your custom sound plays <strong>once per sighting</strong> (debounced).</div>
+                </li>
+                <li class="flex gap-x-4">
+                    <span class="font-mono text-emerald-400 text-xl">04</span>
+                    <div>Book detected → green “STUDY MODE ACTIVE” overlay appears while visible.</div>
+                </li>
+                <li class="flex gap-x-4">
+                    <span class="font-mono text-emerald-400 text-xl">05</span>
+                    <div>Everything happens locally. No images or audio are sent anywhere.</div>
+                </li>
+            </ul>
+            <button onclick="hideInfo()" 
+                    class="mt-8 w-full h-12 bg-white text-zinc-950 rounded-3xl font-semibold text-lg">Got it, thanks!</button>
+        </div>
+    </div>
+    
+    <audio id="distraction-audio" preload="auto"></audio>
+    
+    <script>
+        // Global variables
+        let model = null
+        let video = null
+        let stream = null
+        let isRunning = false
+        let animationFrameId = null
+        let phoneWasVisible = false
+        let distractionAudio = null
+        let customAudioUrl = null
+        let audioContext = null
+        let isMuted = false
+        
+        // TailwindCSS initialization
+        function initTailwind() {
+            return {
+                config(userConfig = {}) {
+                    return {
+                        content: [],
+                        theme: {
+                            extend: {}
+                        },
+                        plugins: [],
+                        ...userConfig
+                    }
+                },
+                theme: {
+                    extend: {}
+                }
+            }
+        }
+        
+        // Load TensorFlow model
+        async function loadModel() {
+            const statusEl = document.getElementById('model-status')
+            
+            if (model) return model
+            
+            statusEl.innerHTML = `
+                <span class="inline-block animate-spin mr-1">⟳</span>
+                Loading COCO-SSD...
+            `
+            try {
+                // Load the COCO-SSD model (lite version for better performance in browser)
+                model = await cocoSsd.load({
+                    base: 'lite_mobilenet_v2' // faster on most devices
+                })
+                statusEl.textContent = '✅ Model loaded'
+                statusEl.classList.add('text-emerald-400')
+                return model
+            } catch (err) {
+                console.error(err)
+                statusEl.innerHTML = `❌ Failed to load model`
+                statusEl.classList.add('text-red-400')
+                return null
+            }
+        }
+        
+        // Start webcam stream
+        async function startWebcam() {
+            const startBtn = document.getElementById('start-btn')
+            const stopBtn = document.getElementById('stop-btn')
+            const placeholder = document.getElementById('placeholder')
+            
+            if (isRunning) return
+            
+            try {
+                startBtn.disabled = true
+                startBtn.innerHTML = `
+                    <span class="inline-block animate-spin mr-2">⟳</span>
+                    ACCESSING CAMERA...
+                `
+                // Request webcam (user-facing camera preferred)
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: 'user',
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                })
+                
+                video = document.getElementById('video')
+                video.srcObject = stream
+                await video.play()
+                
+                // Hide placeholder
+                placeholder.style.opacity = '0'
+                setTimeout(() => { placeholder.style.display = 'none' }, 300)
+                
+                isRunning = true
+                stopBtn.disabled = false
+                
+                // Load model if not already loaded
+                await loadModel()
+                
+                // Start detection loop
+                if (model) {
+                    startDetectionLoop()
+                } else {
+                    console.warn('Model not loaded yet')
+                }
+                
+                // Update UI mode
+                document.getElementById('mode-indicator').innerHTML = `
+                    <span class="inline-flex items-center bg-emerald-400 text-emerald-950 text-[10px] font-bold px-2 py-px rounded">LIVE</span>
+                    DETECTING
+                `
+                
+            } catch (err) {
+                console.error(err)
+                alert('Could not access webcam. Please allow camera permission and try again.')
+                startBtn.disabled = false
+                startBtn.textContent = 'START CAMERA'
+            }
+        }
+        
+        // Stop everything
+        function stopWebcam() {
+            const stopBtn = document.getElementById('stop-btn')
+            const startBtn = document.getElementById('start-btn')
+            const placeholder = document.getElementById('placeholder')
+            
+            if (!isRunning) return
+            
+            // Stop detection loop
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId)
+                animationFrameId = null
+            }
+            
+            // Stop video tracks
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop())
+                stream = null
+            }
+            
+            if (video) {
+                video.srcObject = null
+                video.pause()
+            }
+            
+            // Reset flags
+            isRunning = false
+            phoneWasVisible = false
+            
+            // Hide overlays
+            document.getElementById('phone-overlay').classList.add('hidden')
+            document.getElementById('book-overlay').classList.add('hidden')
+            
+            // Show placeholder again
+            placeholder.style.display = 'flex'
+            placeholder.style.opacity = '1'
+            
+            // Reset UI
+            startBtn.disabled = false
+            startBtn.textContent = 'START CAMERA'
+            stopBtn.disabled = true
+            
+            document.getElementById('mode-indicator').textContent = 'STANDBY'
+            document.getElementById('detections').innerHTML = ''
+            document.getElementById('status-main').innerHTML = `<span class="text-zinc-400">Camera stopped</span>`
+        }
+        
+        // Main detection loop using requestAnimationFrame + await
+        async function startDetectionLoop() {
+            const detectFrame = async () => {
+                if (!isRunning || !model || !video || video.readyState < 2) {
+                    animationFrameId = requestAnimationFrame(detectFrame)
+                    return
+                }
+                
+                try {
+                    // Run detection (returns array of {class, score, bbox})
+                    const predictions = await model.detect(video)
+                    
+                    // Process results
+                    processPredictions(predictions)
+                    
+                } catch (e) {
+                    console.error('Detection error', e)
+                }
+                
+                // Continue loop
+                animationFrameId = requestAnimationFrame(detectFrame)
+            }
+            
+            // Kick off the loop
+            animationFrameId = requestAnimationFrame(detectFrame)
+        }
+        
+        // Core logic: process COCO-SSD predictions
+        function processPredictions(predictions) {
+            const phoneOverlay = document.getElementById('phone-overlay')
+            const bookOverlay = document.getElementById('book-overlay')
+            
+            // Filter relevant objects with confidence threshold
+            const phoneDetected = predictions.some(p => 
+                p.class === 'cell phone' && p.score > 0.55
+            )
+            
+            const bookDetected = predictions.some(p => 
+                p.class === 'book' && p.score > 0.55
+            )
+            
+            // Update phone logic (with debounce on sighting start)
+            if (phoneDetected) {
+                if (!phoneWasVisible) {
+                    phoneWasVisible = true
+                    playDistractionSound()
+                }
+                phoneOverlay.classList.remove('hidden')
+            } else {
+                phoneWasVisible = false
+                phoneOverlay.classList.add('hidden')
+            }
+            
+            // Book logic (only shown when no phone)
+            if (!phoneDetected && bookDetected) {
+                bookOverlay.classList.remove('hidden')
+            } else {
+                bookOverlay.classList.add('hidden')
+            }
+            
+            // Update main status and detections list
+            updateStatusUI(predictions)
+            
+            // Update live confidence badge with highest score
+            const highestScore = predictions.length 
+                ? Math.max(...predictions.map(p => p.score)) 
+                : 0
+            document.getElementById('confidence').textContent = `${Math.round(highestScore * 100)}%`
+        }
+        
+        // Update bottom status bar
+        function updateStatusUI(predictions) {
+            const statusMain = document.getElementById('status-main')
+            const detectionsContainer = document.getElementById('detections')
+            
+            // Filter high-confidence detections
+            const relevant = predictions
+                .filter(p => p.score > 0.5)
+                .sort((a, b) => b.score - a.score)
+                .slice(0, 6)
+            
+            if (relevant.length === 0) {
+                statusMain.innerHTML = `<span class="text-emerald-300">No objects detected</span>`
+                detectionsContainer.innerHTML = `<div class="text-xs text-zinc-500 px-3 py-1 bg-zinc-800 rounded-3xl">—</div>`
+                return
+            }
+            
+            // Build status text (highlight phone / book)
+            let mainText = ''
+            if (relevant.some(p => p.class === 'cell phone')) {
+                mainText = `<span class="text-red-400">📱 CELL PHONE</span>`
+            } else if (relevant.some(p => p.class === 'book')) {
+                mainText = `<span class="text-emerald-400">📖 BOOK</span>`
+            } else {
+                mainText = relevant[0].class.toUpperCase()
+            }
+            statusMain.innerHTML = mainText
+            
+            // Render pills
+            let html = ''
+            relevant.forEach(pred => {
+                let color = 'zinc'
+                if (pred.class === 'cell phone') color = 'red'
+                else if (pred.class === 'book') color = 'emerald'
+                else if (pred.class === 'person') color = 'amber'
+                
+                html += `
+                <div class="px-4 py-1 text-xs font-medium bg-${color}-400/10 text-${color}-400 rounded-3xl flex items-center gap-x-1">
+                    ${pred.class}
+                    <span class="text-[10px] font-mono opacity-70">${Math.round(pred.score * 100)}%</span>
+                </div>`
+            })
+            detectionsContainer.innerHTML = html
+        }
+        
+        // Play custom audio or fallback beep
+        async function playDistractionSound() {
+            if (isMuted) return
+            
+            const audioEl = document.getElementById('distraction-audio')
+            
+            // Prefer uploaded custom sound
+            if (customAudioUrl && audioEl.src) {
+                try {
+                    audioEl.currentTime = 0
+                    await audioEl.play()
+                    return
+                } catch (e) {
+                    // Fallback if browser blocks
+                }
+            }
+            
+            // Built-in alert tone using Web Audio API
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)()
+            }
+            
+            // Short annoying triple beep sequence
+            const now = audioContext.currentTime
+            const duration = 0.12
+            
+            // First beep
+            const osc1 = audioContext.createOscillator()
+            const gain1 = audioContext.createGain()
+            osc1.frequency.setValueAtTime(620, now)
+            gain1.gain.value = 0.6
+            osc1.connect(gain1).connect(audioContext.destination)
+            osc1.start(now)
+            osc1.stop(now + duration)
+            
+            // Second beep
+            const osc2 = audioContext.createOscillator()
+            const gain2 = audioContext.createGain()
+            osc2.frequency.setValueAtTime(720, now + 0.18)
+            gain2.gain.value = 0.6
+            osc2.connect(gain2).connect(audioContext.destination)
+            osc2.start(now + 0.18)
+            osc2.stop(now + 0.18 + duration)
+            
+            // Third beep (higher pitch)
+            const osc3 = audioContext.createOscillator()
+            const gain3 = audioContext.createGain()
+            osc3.frequency.setValueAtTime(820, now + 0.42)
+            gain3.gain.value = 0.6
+            osc3.connect(gain3).connect(audioContext.destination)
+            osc3.start(now + 0.42)
+            osc3.stop(now + 0.42 + duration * 1.5)
+        }
+        
+        // Handle audio file upload
+        function handleAudioUpload(e) {
+            const file = e.target.files[0]
+            if (!file) return
+            
+            // Revoke previous URL if any
+            if (customAudioUrl) URL.revokeObjectURL(customAudioUrl)
+            
+            customAudioUrl = URL.createObjectURL(file)
+            
+            const audioEl = document.getElementById('distraction-audio')
+            audioEl.src = customAudioUrl
+            
+            // Update UI
+            document.getElementById('upload-label').classList.add('hidden')
+            const infoPanel = document.getElementById('audio-info')
+            infoPanel.classList.remove('hidden')
+            document.getElementById('audio-filename').textContent = file.name.length > 18 
+                ? file.name.substring(0, 15) + '…' 
+                : file.name
+            document.getElementById('audio-status').innerHTML = `✅ <span class="text-emerald-300">CUSTOM SOUND LOADED</span>`
+            
+            console.log('%c✅ Custom distraction audio loaded: ' + file.name, 'color:#00ff9d; font-weight:600')
+        }
+        
+        // Clear uploaded audio
+        function clearAudio() {
+            const audioEl = document.getElementById('distraction-audio')
+            if (customAudioUrl) {
+                URL.revokeObjectURL(customAudioUrl)
+                customAudioUrl = null
+            }
+            audioEl.removeAttribute('src')
+            
+            // Reset UI
+            document.getElementById('audio-info').classList.add('hidden')
+            document.getElementById('upload-label').classList.remove('hidden')
+            document.getElementById('upload-text').innerHTML = `Choose MP3 file <span class="text-zinc-400 text-xs ml-2">(or use built-in beep)</span>`
+        }
+        
+        // Toggle global mute
+        function toggleMute() {
+            isMuted = !isMuted
+            const btn = document.getElementById('mute-btn')
+            const txt = document.getElementById('mute-text')
+            
+            if (isMuted) {
+                btn.classList.add('line-through', 'text-zinc-400')
+                txt.textContent = 'SOUND OFF'
+            } else {
+                btn.classList.remove('line-through', 'text-zinc-400')
+                txt.textContent = 'Sound ON'
+            }
+        }
+        
+        // Show info modal
+        function showInfo() {
+            document.getElementById('info-modal').classList.remove('hidden')
+            document.getElementById('info-modal').classList.add('flex')
+        }
+        
+        function hideInfo() {
+            const modal = document.getElementById('info-modal')
+            modal.classList.add('hidden')
+            modal.classList.remove('flex')
+        }
+        
+        // Show legend tooltip
+        function showLegend() {
+            const legendHTML = `
+                <div class="absolute bottom-20 right-8 bg-zinc-900 text-xs rounded-3xl px-5 py-4 shadow-2xl border border-white/10 max-w-[220px]">
+                    <div class="font-semibold mb-3">Legend</div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between"><span class="text-red-400">📱 cell phone</span><span class="font-mono">→ distraction</span></div>
+                        <div class="flex justify-between"><span class="text-emerald-400">📖 book</span><span class="font-mono">→ study mode</span></div>
+                        <div class="flex justify-between"><span class="text-amber-400">👤 person</span><span class="font-mono">detected but ignored</span></div>
+                        <div class="text-[10px] text-zinc-400 mt-4">Only these two classes trigger overlays. All others shown for context.</div>
+                    </div>
+                </div>`
+            
+            // Temporarily inject
+            const container = document.getElementById('video-container')
+            const temp = document.createElement('div')
+            temp.innerHTML = legendHTML
+            container.appendChild(temp.firstElementChild)
+            
+            // Auto remove after 4 seconds
+            setTimeout(() => {
+                if (temp.firstElementChild && temp.firstElementChild.parentNode) {
+                    temp.firstElementChild.remove()
+                }
+            }, 4200)
+        }
+        
+        // Initialize everything
+        window.onload = function () {
+            // Tailwind
+            initTailwind()
+            
+            // Cache DOM elements
+            video = document.getElementById('video')
+            distractionAudio = document.getElementById('distraction-audio')
+            
+            console.log('%c🚀 FocusGuard single-file HTML ready. TensorFlow.js + COCO-SSD loaded.', 'background:#00ff9d;color:#000;font-weight:700;padding:1px 4px;border-radius:2px')
+            
+            // Keyboard shortcut hint
+            console.log('%cPress "S" to start camera', 'color:#00ff9d;font-size:10px')
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 's' || e.key === 'S') {
+                    if (!isRunning) startWebcam()
+                }
+            })
+        }
+    </script>
+</body>
+</html>
